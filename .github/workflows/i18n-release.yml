@@ -1,27 +1,18 @@
-name: Build i18n Fabric JAR
+name: Build Maintained I18n Fabric JAR
 
 on:
   workflow_dispatch:
     inputs:
       source_ref:
-        description: "Branch, tag, or commit to build"
+        description: "Maintained branch to build"
         required: true
-        default: "i18n/zh-cn-26.4"
-      release_tag:
-        description: "GitHub Release tag"
-        required: true
-        default: "i18n-zh-cn-26.4"
-      release_name:
-        description: "GitHub Release title"
-        required: true
-        default: "wands I18n Build (MC 26.4 Fabric)"
+        default: "main"
 
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 concurrency:
-  group: i18n-release-${{ github.repository }}
+  group: i18n-build-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
@@ -36,6 +27,7 @@ jobs:
         with:
           ref: ${{ inputs.source_ref }}
           fetch-depth: 0
+          submodules: false
           persist-credentials: false
 
       - name: Set up JDK 25
@@ -51,7 +43,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :26.4-fabric:build --no-daemon --max-workers=2 --console=plain
 
-      - name: Collect release files
+      - name: Collect build files
         shell: bash
         run: |
           set -euo pipefail
@@ -84,18 +76,11 @@ jobs:
           Source commit: $(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
           Build command: ./gradlew :26.4-fabric:build --no-daemon --max-workers=2 --console=plain
           Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          Upstream project: https://github.com/nicguzzo/wands
+          Fork source: https://github.com/sinecraft-dev/wands
+          Unofficial localization build; not affiliated with or endorsed by the original author.
           EOF
-          cat > RELEASE_NOTES.md <<'EOF'
-          Unofficial Simplified Chinese localization build for **wands** (Minecraft 26.4, Fabric).
 
-          - Fork source: https://github.com/sinecraft-dev/wands/tree/i18n/zh-cn-26.4
-          - Upstream project: https://github.com/nicguzzo/wands
-          - Built automatically by GitHub Actions from the checked-out source commit.
-          - This is an unofficial fork build and is not affiliated with or endorsed by the original author.
-          - If the upstream project accepts the corresponding localization PR, prefer the official release.
-
-          Attached `SHA256SUMS.txt` contains the SHA-256 checksums for every JAR in this release.
-          EOF
           ls -la
 
       - name: Upload workflow artifact
@@ -105,19 +90,3 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 90
-
-      - name: Publish GitHub Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.release_tag }}
-          RELEASE_NAME: ${{ inputs.release_name }}
-        run: |
-          set -euo pipefail
-          SHA="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.jar dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_NAME" --notes-file dist/RELEASE_NOTES.md
-          else
-            gh release create "$TAG" dist/*.jar dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "$RELEASE_NAME" --notes-file dist/RELEASE_NOTES.md
-          fi
